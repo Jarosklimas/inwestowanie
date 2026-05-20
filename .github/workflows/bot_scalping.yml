@@ -9,7 +9,7 @@ on:
 jobs:
   analiza:
     runs-on: ubuntu-latest
-    timeout-minutes: 10        # v4.0: ~20s zamiast 5min → limit skrócony
+    timeout-minutes: 30        # v4.0: ~20s zamiast 5min → limit skrócony
 
     steps:
       - uses: actions/checkout@v4
@@ -19,7 +19,10 @@ jobs:
           cache: 'pip'
 
       - name: 📦 Instalacja bibliotek
-        run: pip install -r requirements.txt
+      
+        run: |
+            pip install -r requirements.txt
+            python -m pip install --upgrade pip
 
       - name: 🤖 Uruchom bota
         env:
@@ -32,5 +35,5 @@ jobs:
         if: always()
         with:
           name: raport-${{ github.run_id }}
-          path: Raport_SCALPINGRadar_*.xlsx
-          retention-days: 30
+          path: Raport_scalping_*.xlsx
+          retention-days: 5
