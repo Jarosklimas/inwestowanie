@@ -9,7 +9,7 @@ on:
 jobs:
   analiza:
     runs-on: ubuntu-latest
-    timeout-minutes: 10        # v4.0: ~20s zamiast 5min → limit skrócony
+    timeout-minutes: 30        # v4.0: ~20s zamiast 5min → limit skrócony
 
     steps:
       - uses: actions/checkout@v4
