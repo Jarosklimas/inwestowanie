@@ -187,8 +187,7 @@
         "ATT.WA",
         "COG.WA",
         "KGH.WA",
-        "KTY.WA",
-        "DINO"
+        "KTY.WA"
     ],
     "🛒 DOBRA KONSUMPCYJNE (Defensywne)": [
         "CA.PA",
@@ -205,7 +204,8 @@
         "NESTE.HE",
         "PKN.WA",
         "SLB",
-        "XOM"
+        "XOM",
+        "DINO"
     ],
     "❓ INNE ()": [
         "INPT.WA"
