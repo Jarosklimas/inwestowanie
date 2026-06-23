@@ -104,6 +104,8 @@
         "PZU.WA",
         "SPL.WA",
         "XTB.WA",
+        "C",
+        "JPM",
         "BNP.WA"
     ],
     "🛢️ Surowce (Złoto, Srebro, Ropa)": [
@@ -206,6 +208,7 @@
         "MOL.WA",
         "NESTE.HE",
         "PKN.WA",
+        "PEP.WA",
         "ENG.WA",
         "SLB",
         "XOM",
