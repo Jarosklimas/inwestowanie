@@ -53,8 +53,8 @@ MAPA: dict[str, tuple[str, str]] = {
 
     # ── GPW Polska ──────────────────────────────────────────
     "PKO.WA":   ("poland",      "GPW:PKO"),
-    "KGHM.WA":  ("poland",      "GPW:KGHM"),
-    "KGH.WA":   ("poland",      "GPW:KGHM"),   # alias KGH = KGHM na GPW
+    "KGHM.WA":  ("poland",      "GPW:KGH"),
+    "KGH.WA":   ("poland",      "GPW:KGH"),    # na TradingView symbol KGHM to GPW:KGH
     "PKN.WA":   ("poland",      "GPW:PKN"),
     "PZU.WA":   ("poland",      "GPW:PZU"),
     "CDR.WA":   ("poland",      "GPW:CDR"),
@@ -74,34 +74,37 @@ MAPA: dict[str, tuple[str, str]] = {
     "TPE.WA":   ("poland",      "GPW:TPE"),
     "TEN.WA":   ("poland",      "GPW:TEN"),
 
-    # ── Niemcy XETRA ────────────────────────────────────────
-    # UWAGA: TV często skraca XETRA → XETR w zwracanych kluczach!
-    # Dopasowanie po samym symbolu (np. "AMD") omija ten problem
-    "AMD.DE":   ("germany",     "XETRA:AMD"),
-    "AIR.DE":   ("germany",     "XETRA:AIR"),    # Airbus SE
-    "RHM.DE":   ("germany",     "XETRA:RHM"),    # Rheinmetall
-    "CBK.DE":   ("germany",     "XETRA:CBK"),    # Commerzbank
-    "ERCG.DE":  ("germany",     "XETRA:ERCG"),   # sprawdź na TV
-    "12DA.DE":  ("germany",     "XETRA:12DA"),   # może niedostępny
-    "PTX.DE":   ("germany",     "XETRA:PTX"),
-    "SAP.DE":   ("germany",     "XETRA:SAP"),
-    "ALV.DE":   ("germany",     "XETRA:ALV"),    # Allianz
+    # ── Niemcy XETRA (kod giełdy w TV to XETR!) ─────────────
+    "AMD.DE":   ("germany",     "XETR:AMD"),
+    "AIR.DE":   ("germany",     "XETR:AIR"),    # Airbus SE
+    "RHM.DE":   ("germany",     "XETR:RHM"),    # Rheinmetall
+    "CBK.DE":   ("germany",     "XETR:CBK"),    # Commerzbank
+    "ERCG.DE":  ("germany",     "XETR:ERCG"),
+    "12DA.DE":  ("germany",     "XETR:12DA"),
+    "PTX.DE":   ("germany",     "XETR:PTX"),
+    "SAP.DE":   ("germany",     "XETR:SAP"),
+    "ALV.DE":   ("germany",     "XETR:ALV"),    # Allianz
+    "SXR8.DE":  ("germany",     "XETR:SXR8"),   # iShares Core S&P 500 ETF
+    "XAIX.DE":  ("germany",     "XETR:XAIX"),   # Xtrackers AI & Big Data ETF
 
     # ── Niemcy FWB (Frankfurt/Düsseldorf) ───────────────────
     # DU = Düsseldorf → TV używa exchange=FWB dla tych papierów
     "W9C.DU":   ("germany",     "FWB:W9C"),
 
     # ── Holandia Amsterdam ──────────────────────────────────
-    "INGA.AS":  ("netherlands", "AMS:INGA"),     # ING Groep
-    "ASML.AS":  ("netherlands", "AMS:ASML"),
+    "INGA.AS":  ("netherlands", "EURONEXT:INGA"),  # ING Groep
+    "ASML.AS":  ("netherlands", "EURONEXT:ASML"),
 
     # ── Euronext (XC = Euronext Brussels/Amsterdam) ─────────
     # Błąd w v4.0: XC mapowało na NASDAQ! Poprawka: screener=euronext
     "AMSE.XC":  ("euronext",    "EURONEXT:AMSE"),
 
     # ── Finlandia Helsinki ──────────────────────────────────
-    "NESTE.HE": ("finland",     "HEL:NESTE"),
-    "NOKIA.HE": ("finland",     "HEL:NOKIA"),
+    "NESTE.HE": ("finland",     "OMXHEX:NESTE"),
+    "NOKIA.HE": ("finland",     "OMXHEX:NOKIA"),
+
+    # ── Londyn IOB (GDR) ────────────────────────────────────
+    "SMSN.IL":  ("uk",          "LSIN:SMSN"),      # Samsung Electronics GDR
 
     # ── US NASDAQ ───────────────────────────────────────────
     "AAPL":     ("america",     "NASDAQ:AAPL"),
@@ -116,17 +119,46 @@ MAPA: dict[str, tuple[str, str]] = {
     "COKE":     ("america",     "NASDAQ:COKE"),
     "QQQ":      ("america",     "NASDAQ:QQQ"),
     "SOXX":     ("america",     "NASDAQ:SOXX"),
+    "UFG":      ("america",     "NASDAQ:UFG"),     # Uni-Fuels Holdings
+    "PLTR":     ("america",     "NASDAQ:PLTR"),
+    "ROP":      ("america",     "NASDAQ:ROP"),
+    "SNDK":     ("america",     "NASDAQ:SNDK"),
 
     # ── US NYSE / AMEX ──────────────────────────────────────
-    "HAL":      ("america",     "NYSE:HAL"),
-    "NVO":      ("america",     "NYSE:NVO"),
+    "ACM":      ("america",     "NYSE:ACM"),
+    "ANET":     ("america",     "NYSE:ANET"),
     "APH":      ("america",     "NYSE:APH"),
-    "UFG":      ("america",     "NYSE:UFG"),     # sprawdź czy nadal notowany
+    "BABA":     ("america",     "NYSE:BABA"),
+    "C":        ("america",     "NYSE:C"),
+    "CAT":      ("america",     "NYSE:CAT"),
+    "CHD":      ("america",     "NYSE:CHD"),
+    "CMI":      ("america",     "NYSE:CMI"),
+    "CPNG":     ("america",     "NYSE:CPNG"),
+    "CVS":      ("america",     "NYSE:CVS"),
+    "DINO":     ("america",     "NYSE:DINO"),
+    "ETN":      ("america",     "NYSE:ETN"),
+    "FLR":      ("america",     "NYSE:FLR"),
     "GOLD":     ("america",     "NYSE:GOLD"),    # Barrick Gold
+    "HAL":      ("america",     "NYSE:HAL"),
+    "HEI":      ("america",     "NYSE:HEI"),
+    "JPM":      ("america",     "NYSE:JPM"),
+    "LLY":      ("america",     "NYSE:LLY"),
+    "NVO":      ("america",     "NYSE:NVO"),
+    "ORCL":     ("america",     "NYSE:ORCL"),
+    "SLB":      ("america",     "NYSE:SLB"),
+    "STM":      ("america",     "NYSE:STM"),
+    "TDG":      ("america",     "NYSE:TDG"),
+    "XOM":      ("america",     "NYSE:XOM"),
+    "GLD":      ("america",     "AMEX:GLD"),     # SPDR Gold Shares ETF
+    "SLV":      ("america",     "AMEX:SLV"),     # iShares Silver Trust ETF
     "SPY":      ("america",     "AMEX:SPY"),
     "VTI":      ("america",     "AMEX:VTI"),
     "IWM":      ("america",     "AMEX:IWM"),
     "XLK":      ("america",     "AMEX:XLK"),
+
+    # ── Kryptowaluty ────────────────────────────────────────
+    "BTC-USD":  ("crypto",      "BINANCE:BTCUSDT"),
+    "ETH-USD":  ("crypto",      "BINANCE:ETHUSDT"),
 
     # ── Forex / Surowce ─────────────────────────────────────
     "EURUSD=X": ("forex",       "FX:EURUSD"),
@@ -139,13 +171,14 @@ MAPA: dict[str, tuple[str, str]] = {
 # Auto-wykrywanie dla nieznanych tickerów (sufiks → screener/exchange)
 SUFIKS_AUTO: dict[str, tuple[str, str]] = {
     "WA": ("poland",      "GPW"),
-    "DE": ("germany",     "XETRA"),
+    "DE": ("germany",     "XETR"),     # TradingView używa XETR zamiast XETRA
     "DU": ("germany",     "FWB"),      # Düsseldorf → FWB w TV
-    "AS": ("netherlands", "AMS"),
-    "HE": ("finland",     "HEL"),
+    "AS": ("netherlands", "EURONEXT"),
+    "HE": ("finland",     "OMXHEX"),
     "LS": ("portugal",    "EURONEXT"),
     "PA": ("france",      "EURONEXT"),
     "L":  ("uk",          "LSE"),
+    "IL": ("uk",          "LSIN"),
     "SW": ("switzerland", "SIX"),
     "XC": ("euronext",    "EURONEXT"), # ← BUG FIX: było NASDAQ!
     "MI": ("italy",       "MIL"),
@@ -236,13 +269,23 @@ def _batch_fetch(screener: str, symbole: list,
     if not interwal:
         return {}
 
+    dodatkowe = ["ATR", "average_volume_10d_calc"] if interwal_str == "INTERVAL_1_DAY" else ["ATR"]
+
     for proba in range(max_retry):
         try:
-            wyniki = get_multiple_analysis(
-                screener=screener,
-                interval=interwal,
-                symbols=symbole,
-            )
+            try:
+                wyniki = get_multiple_analysis(
+                    screener=screener,
+                    interval=interwal,
+                    symbols=symbole,
+                    additional_indicators=dodatkowe,
+                )
+            except Exception:
+                wyniki = get_multiple_analysis(
+                    screener=screener,
+                    interval=interwal,
+                    symbols=symbole,
+                )
             # Odfiltruj None wartości do logowania
             ok   = sum(1 for v in wyniki.values() if v is not None)
             brak = sum(1 for v in wyniki.values() if v is None)
@@ -324,7 +367,8 @@ def _parsuj_analize(analiza) -> dict:
     neutral  = analiza.summary["NEUTRAL"]
     total    = kupno + sprzedaz + neutral
     rec      = analiza.summary["RECOMMENDATION"]
-    wynik_tv = round((kupno / total) * 100) if total > 0 else 50
+    # NEUTRAL = 0.5 (50/100 przy równowadze BUY == SELL zamiast traktowania NEUTRAL jak SELL)
+    wynik_tv = round(((kupno + 0.5 * neutral) / total) * 100) if total > 0 else 50
 
     def ok(v):
         if v is None: return False
@@ -343,7 +387,7 @@ def _parsuj_analize(analiza) -> dict:
     atr    = ind.get("ATR")
     cena   = ind.get("close")
     vol    = ind.get("volume")
-    vol_sm = ind.get("volume_sma")
+    vol_sm = ind.get("average_volume_10d_calc") or ind.get("volume_sma")
     adx    = ind.get("ADX")
     stoch  = ind.get("Stoch.K")
     cci    = ind.get("CCI20")
@@ -423,16 +467,16 @@ def _parsuj_analize(analiza) -> dict:
 #   SYSTEM PUNKTOWY I DECYZJA
 # ══════════════════════════════════════════════════════════════
 
-def oblicz_wynik(dane: dict) -> int:
+def oblicz_wynik(dane: dict) -> int | None:
     s = w = 0
     for iv, waga in WAGI.items():
         if iv in dane:
             s += dane[iv].get("wynik_tv", 50) * waga
             w += waga
-    return round(s / w) if w else 0
+    return round(s / w) if w else None
 
-def generuj_decyzje(dane: dict, wynik: int) -> tuple:
-    if wynik == 0:
+def generuj_decyzje(dane: dict, wynik: int | None) -> tuple:
+    if wynik is None:
         return "⚫ BRAK DANYCH TV", []
 
     powody = []
@@ -455,14 +499,14 @@ def generuj_decyzje(dane: dict, wynik: int) -> tuple:
     if bessa:      powody.append("❌ Krzyż Śmierci — trend spadkowy")
     if fb:         powody.append("🔥 Świeży Bullish Crossover MACD!")
     if sb:         powody.append("💀 Świeży Bearish Crossover MACD!")
-    if r1 and r1 < 35: powody.append(f"🟢 RSI wyprzedany ({r1}) — potencjał odbicia")
-    if r1 and r1 > 72: powody.append(f"🔴 RSI wykupiony ({r1}) — ryzyko korekty")
+    if r1 is not None and r1 < 35: powody.append(f"🟢 RSI wyprzedany ({r1}) — potencjał odbicia")
+    if r1 is not None and r1 > 72: powody.append(f"🔴 RSI wykupiony ({r1}) — ryzyko korekty")
     if "Bardzo silny" in adx: powody.append(f"💪 {adx}")
     if "Skokowy" in d1.get("radar_wolumenu", ""): powody.append(f"📊 {d1['radar_wolumenu']}")
     if "dolnej" in d1.get("radar_bb", ""):  powody.append("🟢 Cena przy dolnej BB")
     if "górnej" in d1.get("radar_bb", ""):  powody.append("⚠️ Cena przy górnej BB")
 
-    if   wynik >= 80 and hossa and fb: dec = "🔥 ALL-IN KUPUJ (Pełna zgodność!)"
+    if   wynik >= 80 and hossa and fb: dec = "🔥 SILNY KUPUJ (Pełna zgodność!)"
     elif wynik >= 75 and hossa:         dec = f"🟢 KUPUJ (Silny trend, {wynik}/100)"
     elif wynik >= 65 and fb:            dec = f"🟢 KUPUJ (Crossover, {wynik}/100)"
     elif wynik >= 60:                   dec = f"🟡 ROZWAŻ KUPNO (TV: {wynik}/100)"
@@ -489,46 +533,70 @@ def ocena_ryzyka(atr_proc) -> str:
 #   TELEGRAM
 # ══════════════════════════════════════════════════════════════
 
+def _podziel_wiadomosc(tekst: str, limit: int = 3800) -> list[str]:
+    """Dzieli wiadomość po liniach, aby nie ucinać tagów HTML."""
+    czesci, bufor = [], ""
+    for linia in tekst.splitlines(keepends=True):
+        if len(bufor) + len(linia) > limit and bufor:
+            czesci.append(bufor.strip())
+            bufor = ""
+        bufor += linia
+    if bufor.strip():
+        czesci.append(bufor.strip())
+    return czesci
+
+
 def wyslij_telegram(wiadomosc: str, sciezka: str = None):
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
         print("\n⚠️  Brak tokenów Telegram → ustaw TELEGRAM_TOKEN i TELEGRAM_CHAT_ID")
         return
     try:
-        if sciezka and os.path.exists(sciezka):
-            url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument"
-            with open(sciezka, "rb") as f:
-                r = requests.post(url, data={
+        # Najpierw wyślij pełną wiadomość tekstową (bezpiecznie podzieloną po liniach)
+        if not (sciezka and os.path.exists(sciezka) and len(wiadomosc) <= 1000):
+            url_msg = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
+            for czesc in _podziel_wiadomosc(wiadomosc, limit=3800):
+                r = requests.post(url_msg, json={
                     "chat_id": TELEGRAM_CHAT_ID,
-                    "caption": wiadomosc[:1024],
+                    "text": czesc, "parse_mode": "HTML",
+                }, timeout=15)
+                if r.status_code != 200:
+                    print(f"\n❌ Telegram msg {r.status_code}: {r.text[:150]}")
+
+        if sciezka and os.path.exists(sciezka):
+            url_doc = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument"
+            caption = wiadomosc if len(wiadomosc) <= 1000 else "📎 <b>Pełny raport Excel (QUANT RADAR v4.1)</b>"
+            with open(sciezka, "rb") as f:
+                r = requests.post(url_doc, data={
+                    "chat_id": TELEGRAM_CHAT_ID,
+                    "caption": caption,
                     "parse_mode": "HTML",
                 }, files={"document": f}, timeout=30)
+            print("\n✅ Telegram wysłano!" if r.status_code == 200 else f"\n❌ Telegram doc {r.status_code}: {r.text[:150]}")
         else:
-            url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
-            r = requests.post(url, json={
-                "chat_id": TELEGRAM_CHAT_ID,
-                "text": wiadomosc, "parse_mode": "HTML",
-            }, timeout=15)
-        print("\n✅ Telegram wysłano!" if r.status_code == 200 else f"\n❌ Telegram {r.status_code}: {r.text[:100]}")
+            print("\n✅ Telegram wysłano!")
     except Exception as e:
         print(f"\n❌ Telegram: {e}")
 
 def zbuduj_wiadomosc(wyniki: list, problemy: dict) -> str:
     data = datetime.now().strftime("%d.%m.%Y %H:%M")
-    tv_ok   = sum(1 for w in wyniki if w["wynik"] > 0)
-    tv_brak = len(problemy)
+    tv_ok   = sum(1 for w in wyniki if w["wynik"] is not None)
+    tv_brak = sum(1 for w in wyniki if w["wynik"] is None)
     msg  = f"🤖 <b>QUANT RADAR v4.1 — {data}</b>\n"
     msg += f"📊 TV: {tv_ok} ✅ | Brak danych: {tv_brak} ⚫\n"
     msg += "━━━━━━━━━━━━━━━━━━━━━━━\n\n"
 
     aktywne = [w for w in wyniki if any(x in w["decyzja"] for x in ["🔥","🟢","🚨","🔴"])]
+    # Priorytet dla spółek z 💼 MÓJ PORTFEL, potem reszta
+    aktywne.sort(key=lambda w: (0 if w.get("grupa") == "💼 MÓJ PORTFEL" else 1, -1 if w["wynik"] is None else -w["wynik"]))
     if not aktywne:
         msg += "⚪ Rynek spokojny. Brak wyraźnych sygnałów.\n"
     else:
-        for w in aktywne[:8]:
+        for w in aktywne[:12]:
             d1   = w["dane"].get("1d", {})
             info = tv_info(w["ticker"])
             gielda = info[1].split(":")[0] if info else "?"
-            msg += f"<b>{w['ticker']}</b> [{gielda}] — {d1.get('cena','?')}\n"
+            pref = "💼 " if w.get("grupa") == "💼 MÓJ PORTFEL" else ""
+            msg += f"{pref}<b>{w['ticker']}</b> [{gielda}] — {d1.get('cena','?')}\n"
             msg += f"👉 {w['decyzja']}\n"
             msg += f"📊 {w['wynik']}/100 | BUY:{d1.get('kupno',0)} SELL:{d1.get('sprzedaz',0)}\n"
             for p in w.get("powody", [])[:2]: msg += f"   {p}\n"
@@ -584,7 +652,7 @@ def zapisz_excel(wyniki: list, problemy: dict, nazwa: str):
                 "Grupa":          w["grupa"],
                 "Cena":           d1.get("cena", "—"),
                 "REKOMENDACJA":   w["decyzja"],
-                "TV Score":       w["wynik"] if w["wynik"] > 0 else "BRAK",
+                "TV Score":       w["wynik"] if w["wynik"] is not None else "BRAK",
                 "BUY signals":    d1.get("kupno",    "—"),
                 "SELL signals":   d1.get("sprzedaz", "—"),
                 "Ryzyko ATR":     ocena_ryzyka(d1.get("atr_proc")),
@@ -826,18 +894,19 @@ def main():
             "decyzja": decyzja, "powody": powody, "dane": dane,
         })
 
-    wyniki_finalne.sort(key=lambda x: x["wynik"], reverse=True)
+    wyniki_finalne.sort(key=lambda x: (-1 if x["wynik"] is None else x["wynik"]), reverse=True)
 
     czas = time.time() - start
-    tv_ok   = sum(1 for w in wyniki_finalne if w["wynik"] > 0)
-    tv_brak = sum(1 for w in wyniki_finalne if w["wynik"] == 0)
+    tv_ok   = sum(1 for w in wyniki_finalne if w["wynik"] is not None)
+    tv_brak = sum(1 for w in wyniki_finalne if w["wynik"] is None)
 
     print(f"\n{'='*62}")
     print(f"  🏆 RANKING  (czas: {czas:.0f}s | TV✅:{tv_ok} | Brak⚫:{tv_brak})")
     print(f"{'='*62}")
     for w in wyniki_finalne:
-        ikona = "✅" if w["wynik"] > 0 else "⚫"
-        print(f"  {ikona} {w['ticker']:<12} {w['wynik']:>3}/100  {w['decyzja'][:45]}")
+        ikona = "✅" if w["wynik"] is not None else "⚫"
+        wynik_txt = f"{w['wynik']:>3}/100" if w["wynik"] is not None else "  BRAK "
+        print(f"  {ikona} {w['ticker']:<12} {wynik_txt}  {w['decyzja'][:45]}")
 
     if problemy:
         print(f"\n{'='*62}")

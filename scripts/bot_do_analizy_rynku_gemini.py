@@ -42,19 +42,41 @@ def zapisz_portfel(grupy):
     with open(PLIK_PORTFELA, 'w', encoding='utf-8') as f:
         json.dump(grupy, f, indent=4, ensure_ascii=False)
 
+def _podziel_wiadomosc(tekst, limit=3800):
+    czesci, bufor = [], ""
+    for linia in tekst.splitlines(keepends=True):
+        if len(bufor) + len(linia) > limit and bufor:
+            czesci.append(bufor.strip())
+            bufor = ""
+        bufor += linia
+    if bufor.strip():
+        czesci.append(bufor.strip())
+    return czesci
+
 def wyslij_telegram(wiadomosc, sciezka_do_pliku=None):
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
         print("⚠️ Brak kluczy Telegram.")
         return
     try:
-        if sciezka_do_pliku and os.path.exists(sciezka_do_pliku):
-            url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument"
+        ma_plik = bool(sciezka_do_pliku and os.path.exists(sciezka_do_pliku))
+        if not (ma_plik and len(wiadomosc) <= 1000):
+            url_msg = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
+            for czesc in _podziel_wiadomosc(wiadomosc, limit=3800):
+                r = requests.post(url_msg, data={"chat_id": TELEGRAM_CHAT_ID, "text": czesc, "parse_mode": "HTML"}, timeout=15)
+                if r.status_code != 200:
+                    print(f"❌ Telegram msg {r.status_code}: {r.text[:150]}")
+
+        if ma_plik:
+            url_doc = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument"
+            caption = wiadomosc if len(wiadomosc) <= 1000 else f"📎 <b>Pełny raport Excel: {os.path.basename(sciezka_do_pliku)}</b>"
             with open(sciezka_do_pliku, 'rb') as plik:
-                r = requests.post(url, data={"chat_id": TELEGRAM_CHAT_ID, "caption": wiadomosc[:1024], "parse_mode": "HTML"}, files={'document': plik})
-        else:
-            url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
-            r = requests.post(url, data={"chat_id": TELEGRAM_CHAT_ID, "text": wiadomosc, "parse_mode": "HTML"})
-    except Exception as e: print(f"❌ Błąd TG: {e}")
+                r = requests.post(url_doc, data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption, "parse_mode": "HTML"}, files={'document': plik}, timeout=30)
+            if r.status_code != 200:
+                print(f"❌ Telegram doc {r.status_code}: {r.text[:150]}")
+            else:
+                print("✅ Raport wysłany na Telegram!")
+    except Exception as e:
+        print(f"❌ Błąd TG: {e}")
 
 def ocena_ryzyka(atr_proc):
     if pd.isna(atr_proc) or atr_proc == 'Brak': return "⚪ Nieznane"
@@ -164,8 +186,8 @@ def oblicz_confidence_i_decyzje(dane_spolki, wagi_profilu, glowny_interwal):
     if not isinstance(dane_spolki, dict) or glowny_interwal not in dane_spolki:
         return 0, "⚪ IGNORUJ (Brak Danych)", []
 
-    score_total = 0
-    max_waga = sum(wagi_profilu.values())
+    score_total = 0.0
+    suma_wag_dostepnych = 0
     powody = []
 
     for interwal, waga in wagi_profilu.items():
@@ -183,15 +205,19 @@ def oblicz_confidence_i_decyzje(dane_spolki, wagi_profilu, glowny_interwal):
             elif "Krzyż Śmierci" in d["Stan_Trendu"]: punkty_lokalne -= 20
             
             punkty_lokalne = max(0, min(100, punkty_lokalne))
-            score_total += (punkty_lokalne * (waga / max_waga))
+            score_total += punkty_lokalne * waga
+            suma_wag_dostepnych += waga
 
-    confidence = int(score_total)
+    if suma_wag_dostepnych == 0:
+        return 0, "⚪ IGNORUJ (Brak Danych)", []
+
+    confidence = int(round(score_total / suma_wag_dostepnych))
 
     # --- NOWOŚĆ: DYNAMICZNE KOTWICZENIE ---
     # Bonusy są teraz przyznawane na podstawie GŁÓWNEGO interwału z Twojego profilu!
     dg = dane_spolki[glowny_interwal]
     
-    if "Wyprzedany" in dg["Radar_RSI"]:
+    if "wyprzedany" in dg["Radar_RSI"].lower():
         powody.append(f"🟢 Szansa z RSI ({glowny_interwal.upper()}): {dg['Radar_RSI']}")
     if "Wzrostowy" in dg["MACD_Trend"]:
         powody.append(f"📈 Trend MACD ({glowny_interwal.upper()}) idzie w górę")
@@ -214,7 +240,7 @@ def oblicz_confidence_i_decyzje(dane_spolki, wagi_profilu, glowny_interwal):
         powody.append("⚠️ OSTRZEŻENIE: Główny trend (1wk) jest spadkowy!")
 
     # DECYZJA OSTATECZNA
-    if confidence >= 80: decyzja = f"🔥 ALL-IN KUPUJ (Conf: {confidence}/100)"
+    if confidence >= 80: decyzja = f"🔥 SILNY KUPUJ (Conf: {confidence}/100)"
     elif confidence >= 65: decyzja = f"🟢 KUPUJ (Conf: {confidence}/100)"
     elif confidence >= 55: decyzja = f"🟡 SPEKULACJA (Conf: {confidence}/100)"
     elif confidence <= 25: decyzja = f"🚨 UCIEKAJ (Conf: {confidence}/100)"
@@ -238,19 +264,23 @@ if __name__ == "__main__":
     wagi = WAGI_PROFILI[args.profil]
     print(f"🚀 Uruchamiam QUANT bota | Profil: {args.profil.upper()} | Baza analizy: {glowny_interwal_dla_profilu.upper()}")
 
-    wyniki_wszystkie = {} 
+    interwaly_profilu = {iv: KONFIG_INTERWALOW[iv] for iv in wagi.keys() if iv in KONFIG_INTERWALOW}
+
+    wyniki_wszystkie = {}
     for nazwa_grupy, lista_spolek in moje_grupy.items():
         for spolka in lista_spolek:
+            # Deduplikacja: zachowujemy pierwsze przypisanie (💼 MÓJ PORTFEL ma priorytet)
+            if spolka in wyniki_wszystkie:
+                continue
             wyniki_wszystkie[spolka] = {"Grupa": nazwa_grupy, "Dane": {}}
-            for interwal, zakres in KONFIG_INTERWALOW.items():
+            for interwal, zakres in interwaly_profilu.items():
                 wynik = pobierz_dane_wskaznikow(spolka, interwal, zakres)
                 if wynik: wyniki_wszystkie[spolka]["Dane"][interwal] = wynik
-                time.sleep(random.uniform(0.6, 1.2)) 
+                time.sleep(random.uniform(0.5, 0.9))
 
     # 1. Tworzenie Głównej Zakładki Podsumowania
     lista_podsumowania = []
-    wiadomosc_telegram = f"<b>🤖 QUANT RADAR PRO | Profil: {args.profil.upper()}</b>\n"
-    wiadomosc_telegram += f"<i>Kotwica analizy i TP/SL wyliczone z wykresu {glowny_interwal_dla_profilu.upper()}</i>\n\n"
+    alerty_telegram = []
     
     for spolka, info in wyniki_wszystkie.items():
         conf, decyzja, powody = oblicz_confidence_i_decyzje(info["Dane"], wagi, glowny_interwal_dla_profilu)
@@ -277,14 +307,35 @@ if __name__ == "__main__":
             f"Ryzyko ({kolumna_interw})": dg.get("Radar_Ryzyka", "-")
         })
 
-        if conf >= 65 or conf <= 35: 
-            wiadomosc_telegram += f"[{spolka}] <b>{dg.get('Cena')}</b>\n👉 {decyzja}\n"
+        if conf >= 65 or conf <= 35:
+            alerty_telegram.append((
+                0 if info["Grupa"] == "💼 MÓJ PORTFEL" else 1,
+                -conf,
+                spolka,
+                info["Grupa"],
+                dg,
+                decyzja,
+                powody,
+                conf,
+            ))
+
+    wiadomosc_telegram = f"<b>🤖 QUANT RADAR PRO | Profil: {args.profil.upper()}</b>\n"
+    wiadomosc_telegram += f"<i>Kotwica analizy i TP/SL wyliczone z wykresu {glowny_interwal_dla_profilu.upper()}</i>\n\n"
+    alerty_telegram.sort(key=lambda x: (x[0], x[1]))
+    if not alerty_telegram:
+        wiadomosc_telegram += "⚪ Rynek spokojny — brak wyraźnych sygnałów.\n"
+    else:
+        for _, _, spolka, grupa, dg, decyzja, powody, conf in alerty_telegram:
+            pref = "💼 " if grupa == "💼 MÓJ PORTFEL" else ""
+            wiadomosc_telegram += f"{pref}[{spolka}] <b>{dg.get('Cena')}</b>\n👉 {decyzja}\n"
             for p in powody: wiadomosc_telegram += f"  {p}\n"
             if conf >= 65:
                 wiadomosc_telegram += f"🛡️ SL: {dg.get('Stop_Loss')} | TP1: {dg.get('Take_Profit_1')} | {dg.get('Radar_Ryzyka')}\n"
             wiadomosc_telegram += "\n"
 
-    df_podsumowanie = pd.DataFrame(lista_podsumowania).sort_values(by="Confidence Score", ascending=False)
+    df_podsumowanie = pd.DataFrame(lista_podsumowania)
+    if not df_podsumowanie.empty:
+        df_podsumowanie = df_podsumowanie.sort_values(by="Confidence Score", ascending=False)
 
     # 2. Tworzenie Zakładek Szczegółowych i Zapis z Auto-szerokością
     data_raportu = datetime.now().strftime('%Y-%m-%d_%H-%M')
@@ -293,7 +344,7 @@ if __name__ == "__main__":
     with pd.ExcelWriter(nazwa_pliku, engine='openpyxl') as writer:
         df_podsumowanie.to_excel(writer, sheet_name="🌟 PODSUMOWANIE", index=False)
         
-        for interwal in KONFIG_INTERWALOW.keys():
+        for interwal in interwaly_profilu.keys():
             dane_zakladki = []
             for spolka, info in wyniki_wszystkie.items():
                 if interwal in info["Dane"]:
