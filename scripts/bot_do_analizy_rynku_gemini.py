@@ -337,7 +337,7 @@ if __name__ == "__main__":
     if not df_podsumowanie.empty:
         df_podsumowanie = df_podsumowanie.sort_values(by="Confidence Score", ascending=False)
 
-    # 2. Tworzenie Zakładek Szczegółowych i Zapis z Auto-szerokością
+    # 2. Tworzenie Zakładek Szczegółowych i Zapis z Kolorowaniem, Autofilterem i Auto-szerokością
     data_raportu = datetime.now().strftime('%Y-%m-%d_%H-%M')
     nazwa_pliku = f"Raport_{args.profil}_{data_raportu}.xlsx"
     
@@ -354,18 +354,64 @@ if __name__ == "__main__":
             if dane_zakladki:
                 pd.DataFrame(dane_zakladki).to_excel(writer, sheet_name=f"Szczegóły_{interwal}", index=False)
         
-        for nazwa_arkusza in writer.sheets:
-            arkusz = writer.sheets[nazwa_arkusza]
+        from openpyxl.styles import PatternFill, Font
+
+        KOL = {
+            "🔥": ("00B050", "FFFFFF"),  # ciemny zielony
+            "🟢": ("C6EFCE", "276221"),  # jasny zielony
+            "🔴": ("FFC7CE", "9C0006"),  # jasny czerwony
+            "🚨": ("FF4444", "FFFFFF"),  # mocny czerwony
+            "🟡": ("FFEB9C", "9C6500"),  # żółty
+            "⚪": ("F5F5F5", "666666"),  # szary
+        }
+        naglowek_fill = PatternFill("solid", fgColor="1F4E78")
+        naglowek_font = Font(bold=True, color="FFFFFF")
+
+        # Kolorowanie wierszy w PODSUMOWANIU
+        ws_sum = writer.sheets.get("🌟 PODSUMOWANIE")
+        if ws_sum and ws_sum.max_row >= 2:
+            naglowki = [cell.value for cell in ws_sum[1]]
+            idx_rek = naglowki.index("REKOMENDACJA") if "REKOMENDACJA" in naglowki else 3
+            idx_grupa = naglowki.index("Grupa") if "Grupa" in naglowki else 0
+            idx_sym = naglowki.index("Symbol") if "Symbol" in naglowki else 1
+
+            for row in ws_sum.iter_rows(min_row=2, max_row=ws_sum.max_row):
+                val = str(row[idx_rek].value or "")
+                jest_portfel = str(row[idx_grupa].value or "") == "💼 MÓJ PORTFEL"
+                for ik, (bg, fg) in KOL.items():
+                    if ik in val:
+                        fill = PatternFill("solid", fgColor=bg)
+                        for cell in row:
+                            cell.fill = fill
+                            if ik in ("🔥", "🚨"):
+                                cell.font = Font(color=fg)
+                        if ik in ("🔥", "🚨", "🟢", "🔴"):
+                            row[idx_rek].font = Font(bold=True, color=fg)
+                        if jest_portfel:
+                            row[idx_grupa].font = Font(bold=True, color=fg if ik in ("🔥", "🚨") else "000000")
+                            row[idx_sym].font = Font(bold=True, color=fg if ik in ("🔥", "🚨") else "000000")
+                        break
+
+        # Nagłówek, zamrożenie wiersza, autofiltr i auto-szerokość we wszystkich arkuszach
+        for nazwa_arkusza, arkusz in writer.sheets.items():
+            if arkusz.max_row >= 1 and arkusz.max_column >= 1:
+                for cell in arkusz[1]:
+                    cell.fill = naglowek_fill
+                    cell.font = naglowek_font
+                arkusz.row_dimensions[1].height = 22
+                arkusz.freeze_panes = "A2"
+                arkusz.auto_filter.ref = arkusz.dimensions
+
             for col in arkusz.columns:
                 max_length = 0
                 kolumna_literowa = col[0].column_letter
                 for cell in col:
                     try:
-                        if len(str(cell.value)) > max_length:
+                        if cell.value is not None and len(str(cell.value)) > max_length:
                             max_length = len(str(cell.value))
                     except:
                         pass
-                dopasowana_szerokosc = min((max_length + 3), 50)
+                dopasowana_szerokosc = min((max_length + 4), 50)
                 arkusz.column_dimensions[kolumna_literowa].width = dopasowana_szerokosc
 
     wyslij_telegram(wiadomosc_telegram, nazwa_pliku)

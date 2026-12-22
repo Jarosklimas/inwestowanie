@@ -716,22 +716,37 @@ def zapisz_excel(wyniki: list, problemy: dict, nazwa: str):
                 "⚪": ("F5F5F5", "666666"),  # szary
                 "⚫": ("DDDDDD", "888888"),  # ciemno-szary
             }
+            naglowek_fill = PatternFill("solid", fgColor="1F4E78")
+            naglowek_font = Font(bold=True, color="FFFFFF")
+
             for row in ws.iter_rows(min_row=2, max_row=ws.max_row):
                 val = str(row[5].value or "")  # kolumna REKOMENDACJA (index 5)
+                jest_portfel = str(row[3].value or "") == "💼 MÓJ PORTFEL"
                 for ik, (bg, fg) in KOL.items():
                     if ik in val:
                         fill = PatternFill("solid", fgColor=bg)
-                        font_kol = Font(color=fg)
                         for cell in row:
                             cell.fill = fill
+                            if ik in ("🔥", "🚨"):
+                                cell.font = Font(color=fg)
                         # Bold + kolor tekstu dla ważnych sygnałów
                         if ik in ("🔥", "🚨", "🟢", "🔴"):
                             row[5].font = Font(bold=True, color=fg)
+                        if jest_portfel:
+                            row[0].font = Font(bold=True, color=fg if ik in ("🔥", "🚨") else "000000")
+                            row[3].font = Font(bold=True, color=fg if ik in ("🔥", "🚨") else "000000")
                         break
 
-            # ── Zamróź górny wiersz we wszystkich arkuszach ──
+            # ── Nagłówek, zamrożenie i autofiltr we wszystkich arkuszach ──
             for ws_name in wb.sheetnames:
-                wb[ws_name].freeze_panes = "A2"
+                ark = wb[ws_name]
+                if ark.max_row >= 1 and ark.max_column >= 1:
+                    for cell in ark[1]:
+                        cell.fill = naglowek_fill
+                        cell.font = naglowek_font
+                    ark.row_dimensions[1].height = 22
+                    ark.freeze_panes = "A2"
+                    ark.auto_filter.ref = ark.dimensions
 
             # ── AUTO-FIT KOLUMN WE WSZYSTKICH ARKUSZACH ──
             # BUG FIX: wcześniej tylko PODSUMOWANIE miało auto-fit
