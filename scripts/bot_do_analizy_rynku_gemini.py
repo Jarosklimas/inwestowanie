@@ -27,8 +27,8 @@ WAGI_PROFILI = {
     "invest":   {"1h": 5,  "4h": 10, "1d": 35, "1wk": 50},
 }
 
-# Dodaliśmy "30m": "1mo" do pobierania danych (Yahoo zaciągnie 1 miesiąc historii dla 30m)
-KONFIG_INTERWALOW = {"30m": "1mo", "1h": "3mo", "4h": "1y", "1d": "2y", "1wk": "10y"}
+# 4h jest wyliczane lokalnie przez resampling świec 1h (Yahoo nie wspiera natywnie interwału 4h)
+KONFIG_INTERWALOW = {"30m": "1mo", "1h": "6mo", "4h": "6mo", "1d": "2y", "1wk": "10y"}
 
 def zaladuj_portfel():
     if not os.path.exists(PLIK_PORTFELA):
@@ -94,70 +94,148 @@ def ocena_rsi(rsi):
     else: return f"⚪ Neutralny ({rsi})"
 
 # ==========================================
-# SILNIK WSKAŹNIKÓW MATEMATYCZNYCH
+# SILNIK WSKAŹNIKÓW MATEMATYCZNYCH + BATCH YAHOO
 # ==========================================
-def pobierz_dane_wskaznikow(ticker, interwal, zakres):
+def _wyczysc_ohlc(dane, min_wierszy=35):
+    """Normalizuje kolumny OHLC i usuwa puste/błędne świece (chroni przed NaN w Cenie i ATR)."""
+    if dane is None or not isinstance(dane, pd.DataFrame) or dane.empty:
+        return None
+    df = dane.copy()
+    if isinstance(df.columns, pd.MultiIndex):
+        poziom0 = set(df.columns.get_level_values(0))
+        if {"Close", "High", "Low"}.issubset(poziom0):
+            df.columns = df.columns.get_level_values(0)
+        else:
+            df.columns = df.columns.get_level_values(-1)
+    df = df.loc[:, ~df.columns.duplicated()]
+    if not {"Close", "High", "Low"}.issubset(df.columns):
+        return None
+
+    for col in ("Open", "High", "Low", "Close", "Volume"):
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+
+    df = df[df["Close"].notna() & (df["Close"] > 0)].copy()
+    if df.empty:
+        return None
+
+    # Jeśli dla poprawnego Close brakuje High/Low (częste na mniej płynnych spółkach), uzupełnij Close
+    df["High"] = df["High"].fillna(df["Close"])
+    df["Low"] = df["Low"].fillna(df["Close"])
+    df = df.dropna(subset=["Close", "High", "Low"])
+
+    if len(df) < min_wierszy:
+        return None
+    return df
+
+
+def _resampluj_do_4h(df_1h):
+    """Buduje świece 4h ze świec 1h (Yahoo Finance nie zwraca natywnie 4h)."""
+    df_clean = _wyczysc_ohlc(df_1h, min_wierszy=20)
+    if df_clean is None or not isinstance(df_clean.index, pd.DatetimeIndex):
+        return None
+    agg_map = {
+        col: fn
+        for col, fn in (
+            ("Open", "first"),
+            ("High", "max"),
+            ("Low", "min"),
+            ("Close", "last"),
+            ("Volume", "sum"),
+        )
+        if col in df_clean.columns
+    }
+    df_4h = df_clean.resample("4h").agg(agg_map).dropna(subset=["Close", "High", "Low"])
+    return df_4h if len(df_4h) >= 35 else None
+
+
+def oblicz_wskazniki_z_df(dane):
+    """Wylicza komplet wskaźników technicznych z oczyszczonego DataFrame OHLC."""
     try:
-        dane = yf.download(ticker, period=zakres, interval=interwal, progress=False)
-        if dane.empty or len(dane) < 35: return None
-        if isinstance(dane.columns, pd.MultiIndex): dane.columns = dane.columns.get_level_values(0)
+        df = _wyczysc_ohlc(dane, min_wierszy=35)
+        if df is None:
+            return None
 
-        c = dane['Close']
-        h = dane['High']
-        l = dane['Low']
+        c = df['Close']
+        h = df['High']
+        l = df['Low']
 
-        dane['SMA_50'] = c.rolling(50).mean()
-        dane['SMA_200'] = c.rolling(200).mean()
-        
+        df['SMA_50'] = c.rolling(50).mean()
+        df['SMA_200'] = c.rolling(200).mean()
+
         delta = c.diff()
-        zysk = delta.where(delta > 0, 0).ewm(alpha=1/14, adjust=False).mean()
-        strata = (-delta.where(delta < 0, 0)).ewm(alpha=1/14, adjust=False).mean()
-        dane['RSI'] = 100 - (100 / (1 + zysk / strata.replace(0, np.nan)))
-        
+        zysk = delta.where(delta > 0, 0.0).ewm(alpha=1/14, adjust=False).mean()
+        strata = (-delta.where(delta < 0, 0.0)).ewm(alpha=1/14, adjust=False).mean()
+        rs = zysk / strata.replace(0, np.nan)
+        rsi_seria = 100.0 - (100.0 / (1.0 + rs))
+        df['RSI'] = rsi_seria.where(strata != 0, np.where(zysk > 0, 100.0, 50.0))
+
         ema12 = c.ewm(span=12, adjust=False).mean()
         ema26 = c.ewm(span=26, adjust=False).mean()
-        dane['MACD'] = ema12 - ema26
-        dane['Signal'] = dane['MACD'].ewm(span=9, adjust=False).mean()
+        df['MACD'] = ema12 - ema26
+        df['Signal'] = df['MACD'].ewm(span=9, adjust=False).mean()
 
         sma20 = c.rolling(20).mean()
         std20 = c.rolling(20).std()
-        dane['BB_Up'] = sma20 + 2 * std20
-        dane['BB_Low'] = sma20 - 2 * std20
+        df['BB_Up'] = sma20 + 2 * std20
+        df['BB_Low'] = sma20 - 2 * std20
 
         l14, h14 = l.rolling(14).min(), h.rolling(14).max()
-        dane['Stoch_K'] = 100 * ((c - l14) / (h14 - l14).replace(0, np.nan))
+        df['Stoch_K'] = 100 * ((c - l14) / (h14 - l14).replace(0, np.nan))
         tp = (h + l + c) / 3
         sma_tp = tp.rolling(20).mean()
         mad = tp.rolling(20).apply(lambda x: np.abs(x - x.mean()).mean(), raw=True)
-        dane['CCI'] = (tp - sma_tp) / (0.015 * mad.replace(0, np.nan))
+        df['CCI'] = (tp - sma_tp) / (0.015 * mad.replace(0, np.nan))
 
         hl = h - l
         hc = (h - c.shift(1)).abs()
         lc = (l - c.shift(1)).abs()
         tr = pd.concat([hl, hc, lc], axis=1).max(axis=1)
-        dane['ATR'] = tr.rolling(14).mean()
+        # Wilder's ATR (ewm) — odporny na pojedyncze dziury i standardowy matematycznie
+        df['ATR'] = tr.ewm(alpha=1/14, adjust=False).mean()
 
         cena = float(c.iloc[-1])
-        atr = float(dane['ATR'].iloc[-1])
-        rsi = float(dane['RSI'].iloc[-1])
-        macd = float(dane['MACD'].iloc[-1])
-        sygnal = float(dane['Signal'].iloc[-1])
-        
+        atr = float(df['ATR'].iloc[-1])
+        rsi = float(df['RSI'].iloc[-1])
+        macd = float(df['MACD'].iloc[-1])
+        sygnal = float(df['Signal'].iloc[-1])
+
+        if not np.isfinite(cena) or cena <= 0:
+            return None
+        if not np.isfinite(rsi):
+            rsi = 50.0
+        if not np.isfinite(atr) or atr < 0:
+            atr = 0.0
+
         macd_trend = "📈 Wzrostowy" if macd > sygnal else "📉 Spadkowy"
-        macd_crossover = "🔥 Świeży Bullish!" if (macd > sygnal and float(dane['MACD'].iloc[-2]) <= float(dane['Signal'].iloc[-2])) else ("💀 Świeży Bearish!" if (macd < sygnal and float(dane['MACD'].iloc[-2]) >= float(dane['Signal'].iloc[-2])) else "⚪ Trwający Trend")
+        macd_crossover = (
+            "🔥 Świeży Bullish!"
+            if (macd > sygnal and float(df['MACD'].iloc[-2]) <= float(df['Signal'].iloc[-2]))
+            else (
+                "💀 Świeży Bearish!"
+                if (macd < sygnal and float(df['MACD'].iloc[-2]) >= float(df['Signal'].iloc[-2]))
+                else "⚪ Trwający Trend"
+            )
+        )
 
         stan_krzyza = "⚪ Neutralny"
-        if len(dane) >= 200:
-            s50, s200 = float(dane['SMA_50'].iloc[-1]), float(dane['SMA_200'].iloc[-1])
-            if not np.isnan(s200):
+        if len(df) >= 200:
+            s50, s200 = float(df['SMA_50'].iloc[-1]), float(df['SMA_200'].iloc[-1])
+            if np.isfinite(s50) and np.isfinite(s200):
                 if s50 > s200: stan_krzyza = "✨ Złoty Krzyż (Hossa)"
                 elif s50 < s200: stan_krzyza = "☠️ Krzyż Śmierci (Bessa)"
 
-        atr_proc = round((atr / cena) * 100, 2) if cena else 0.0
+        atr_proc = round((atr / cena) * 100, 2) if atr > 0 else 0.0
+        sl = round(cena - 2.0 * atr, 4) if atr > 0 else "Brak"
+        tp1 = round(cena + 3.0 * atr, 4) if atr > 0 else "Brak"
+        tp2 = round(cena + 5.0 * atr, 4) if atr > 0 else "Brak"
 
         lokalna_decyzja = "⚪ Czekaj"
         if macd > sygnal and rsi < 60: lokalna_decyzja = "🟢 KUPUJ"
         elif macd < sygnal and rsi > 40: lokalna_decyzja = "🔴 SPRZEDAJ"
+
+        stoch_val = float(df['Stoch_K'].iloc[-1])
+        cci_val = float(df['CCI'].iloc[-1])
 
         return {
             "Cena": round(cena, 4),
@@ -167,24 +245,106 @@ def pobierz_dane_wskaznikow(ticker, interwal, zakres):
             "MACD_Crossover": macd_crossover,
             "Radar_RSI": ocena_rsi(round(rsi, 1)),
             "Radar_Ryzyka": ocena_ryzyka(atr_proc),
-            "Stoch": round(float(dane['Stoch_K'].iloc[-1]), 1) if not np.isnan(float(dane['Stoch_K'].iloc[-1])) else "Brak",
-            "CCI": round(float(dane['CCI'].iloc[-1]), 1) if not np.isnan(float(dane['CCI'].iloc[-1])) else "Brak",
-            "Stop_Loss": round(cena - 2.0 * atr, 4),
-            "Take_Profit_1": round(cena + 3.0 * atr, 4),
-            "Take_Profit_2": round(cena + 5.0 * atr, 4),
+            "Stoch": round(stoch_val, 1) if np.isfinite(stoch_val) else "Brak",
+            "CCI": round(cci_val, 1) if np.isfinite(cci_val) else "Brak",
+            "Stop_Loss": sl,
+            "Take_Profit_1": tp1,
+            "Take_Profit_2": tp2,
             "Surowy_RSI": round(rsi, 1),
             "Surowy_ATR%": atr_proc
         }
-    except Exception as e:
+    except Exception:
         return None
+
+
+def _wyciagnij_df_tickera(df_batch, ticker, pojedynczy=False):
+    """Wyciąga DataFrame OHLC dla jednego tickera z wyniku yf.download (MultiIndex lub płaski)."""
+    if df_batch is None or not isinstance(df_batch, pd.DataFrame) or df_batch.empty:
+        return None
+    if isinstance(df_batch.columns, pd.MultiIndex):
+        lvl0 = df_batch.columns.get_level_values(0)
+        lvl1 = df_batch.columns.get_level_values(1)
+        if ticker in lvl0:
+            return df_batch[ticker].copy()
+        if ticker in lvl1:
+            return df_batch.xs(ticker, axis=1, level=1).copy()
+        return None
+    if pojedynczy and "Close" in df_batch.columns:
+        return df_batch.copy()
+    return None
+
+
+def pobierz_dane_wskaznikow(ticker, interwal, zakres):
+    try:
+        if interwal == "4h":
+            dane_1h = yf.download(ticker, period=zakres, interval="1h", progress=False)
+            dane = _resampluj_do_4h(dane_1h)
+        else:
+            dane = yf.download(ticker, period=zakres, interval=interwal, progress=False)
+        return oblicz_wskazniki_z_df(dane)
+    except Exception:
+        return None
+
+
+def pobierz_interwal_batch(tickery, interwal, zakres, rozmiar_paczki=25):
+    """Pobiera dane OHLC paczkami z Yahoo Finance i ponawia próbę dla brakujących tickerów."""
+    wyniki_df = {}
+    brakujace = []
+
+    for i in range(0, len(tickery), rozmiar_paczki):
+        paczka = tickery[i:i + rozmiar_paczki]
+        try:
+            if len(paczka) == 1:
+                df_batch = yf.download(paczka[0], period=zakres, interval=interwal, progress=False)
+            else:
+                df_batch = yf.download(
+                    paczka,
+                    period=zakres,
+                    interval=interwal,
+                    group_by="ticker",
+                    progress=False,
+                    threads=True,
+                )
+        except Exception:
+            df_batch = None
+
+        for t in paczka:
+            df_t = _wyciagnij_df_tickera(df_batch, t, pojedynczy=(len(paczka) == 1))
+            if _wyczysc_ohlc(df_t, min_wierszy=35) is not None:
+                wyniki_df[t] = df_t
+            else:
+                brakujace.append(t)
+
+        time.sleep(random.uniform(0.8, 1.4))
+
+    # Pojedyncze ponowienie dla tickerów, które nie przeszły w paczce (np. chwilowy limit 429)
+    for t in brakujace:
+        zakresy_prob = [zakres, "3mo"] if (interwal == "1h" and zakres != "3mo") else [zakres]
+        for z in zakresy_prob:
+            try:
+                df_solo = yf.download(t, period=z, interval=interwal, progress=False)
+                if _wyczysc_ohlc(df_solo, min_wierszy=35) is not None:
+                    wyniki_df[t] = df_solo
+                    break
+            except Exception:
+                pass
+            time.sleep(random.uniform(0.4, 0.7))
+
+    return wyniki_df
 
 # ==========================================
 # DYNAMICZNY SYSTEM OCENY (ZALEŻNY OD PROFILU)
 # ==========================================
 def oblicz_confidence_i_decyzje(dane_spolki, wagi_profilu, glowny_interwal):
-    # Upewniamy się, że mamy dane głównego interwału
-    if not isinstance(dane_spolki, dict) or glowny_interwal not in dane_spolki:
-        return 0, "⚪ IGNORUJ (Brak Danych)", []
+    # Jeśli brakuje głównego interwału (np. 1wk dla młodej spółki), opieramy się na 1d lub innym dostępnym
+    if not isinstance(dane_spolki, dict) or not dane_spolki:
+        return None, "⚫ BRAK DANYCH (Yahoo)", []
+
+    kotwica = (
+        glowny_interwal
+        if glowny_interwal in dane_spolki
+        else ("1d" if "1d" in dane_spolki else next(iter(dane_spolki)))
+    )
 
     score_total = 0.0
     suma_wag_dostepnych = 0
@@ -209,18 +369,18 @@ def oblicz_confidence_i_decyzje(dane_spolki, wagi_profilu, glowny_interwal):
             suma_wag_dostepnych += waga
 
     if suma_wag_dostepnych == 0:
-        return 0, "⚪ IGNORUJ (Brak Danych)", []
+        return None, "⚫ BRAK DANYCH (Yahoo)", []
 
     confidence = int(round(score_total / suma_wag_dostepnych))
 
     # --- NOWOŚĆ: DYNAMICZNE KOTWICZENIE ---
-    # Bonusy są teraz przyznawane na podstawie GŁÓWNEGO interwału z Twojego profilu!
-    dg = dane_spolki[glowny_interwal]
+    # Bonusy są przyznawane na podstawie głównego interwału (lub dostępnego fallbacku)
+    dg = dane_spolki[kotwica]
     
     if "wyprzedany" in dg["Radar_RSI"].lower():
-        powody.append(f"🟢 Szansa z RSI ({glowny_interwal.upper()}): {dg['Radar_RSI']}")
+        powody.append(f"🟢 Szansa z RSI ({kotwica.upper()}): {dg['Radar_RSI']}")
     if "Wzrostowy" in dg["MACD_Trend"]:
-        powody.append(f"📈 Trend MACD ({glowny_interwal.upper()}) idzie w górę")
+        powody.append(f"📈 Trend MACD ({kotwica.upper()}) idzie w górę")
 
     # --- NOWOŚĆ: VETO I KARY ---
     # 1. SCALPING VETO: Nie kupujemy na spadającym mikro-trendzie!
@@ -266,45 +426,98 @@ if __name__ == "__main__":
 
     interwaly_profilu = {iv: KONFIG_INTERWALOW[iv] for iv in wagi.keys() if iv in KONFIG_INTERWALOW}
 
+    # Deduplikacja: zachowujemy pierwsze przypisanie (💼 MÓJ PORTFEL ma priorytet)
     wyniki_wszystkie = {}
     for nazwa_grupy, lista_spolek in moje_grupy.items():
         for spolka in lista_spolek:
-            # Deduplikacja: zachowujemy pierwsze przypisanie (💼 MÓJ PORTFEL ma priorytet)
-            if spolka in wyniki_wszystkie:
-                continue
-            wyniki_wszystkie[spolka] = {"Grupa": nazwa_grupy, "Dane": {}}
-            for interwal, zakres in interwaly_profilu.items():
-                wynik = pobierz_dane_wskaznikow(spolka, interwal, zakres)
-                if wynik: wyniki_wszystkie[spolka]["Dane"][interwal] = wynik
-                time.sleep(random.uniform(0.5, 0.9))
+            if spolka not in wyniki_wszystkie:
+                wyniki_wszystkie[spolka] = {"Grupa": nazwa_grupy, "Dane": {}}
 
-    # 1. Tworzenie Głównej Zakładki Podsumowania
+    lista_unikalnych = list(wyniki_wszystkie.keys())
+    print(f"📋 Skanuję {len(lista_unikalnych)} unikalnych spółek (batch Yahoo Finance)...")
+
+    # Pobieramy interwały paczkami; 4h wyliczamy lokalnie ze świec 1h (bez dodatkowych zapytań HTTP)
+    interwaly_do_pobrania = [iv for iv in interwaly_profilu.keys() if iv != "4h"]
+    if "4h" in interwaly_profilu and "1h" not in interwaly_do_pobrania:
+        interwaly_do_pobrania.insert(0, "1h")
+
+    cache_1h = {}
+    for interwal in interwaly_do_pobrania:
+        zakres = KONFIG_INTERWALOW[interwal]
+        print(f"  📡 Pobieram [{interwal}] ({zakres})...", flush=True)
+        df_mapa = pobierz_interwal_batch(lista_unikalnych, interwal, zakres, rozmiar_paczki=25)
+        if interwal == "1h":
+            cache_1h = df_mapa
+        ok_cnt = 0
+        for spolka, df_raw in df_mapa.items():
+            wynik = oblicz_wskazniki_z_df(df_raw)
+            if wynik:
+                wyniki_wszystkie[spolka]["Dane"][interwal] = wynik
+                ok_cnt += 1
+        print(f"     ✅ [{interwal}]: {ok_cnt}/{len(lista_unikalnych)} spółek", flush=True)
+
+    if "4h" in interwaly_profilu:
+        ok_4h = 0
+        for spolka, df_1h in cache_1h.items():
+            df_4h = _resampluj_do_4h(df_1h)
+            wynik_4h = oblicz_wskazniki_z_df(df_4h)
+            if wynik_4h:
+                wyniki_wszystkie[spolka]["Dane"]["4h"] = wynik_4h
+                ok_4h += 1
+        print(f"  🔄 [4h] (resample z 1h): {ok_4h}/{len(lista_unikalnych)} spółek", flush=True)
+
+    # 1. Tworzenie Głównej Zakładki Podsumowania (bez cichego znikania spółek!)
     lista_podsumowania = []
+    lista_brakow = []
     alerty_telegram = []
-    
+    kolumna_interw = glowny_interwal_dla_profilu.upper()
+
     for spolka, info in wyniki_wszystkie.items():
         conf, decyzja, powody = oblicz_confidence_i_decyzje(info["Dane"], wagi, glowny_interwal_dla_profilu)
-        
-        # POBIERANIE DANYCH GŁÓWNYCH ZALEŻNIE OD PROFILU
-        # Zabezpieczenie: jeśli z jakiegoś powodu nie ma głównego interwału, bierzemy 1d
-        dg = info["Dane"].get(glowny_interwal_dla_profilu, info["Dane"].get('1d', {}))
-        
-        if not dg: continue # Pomijamy spółki z krytycznym brakiem danych
-        
-        kolumna_interw = glowny_interwal_dla_profilu.upper()
+
+        # Fallback: główny interwał -> 1d -> dowolny inny dostępny interwał
+        dg = (
+            info["Dane"].get(glowny_interwal_dla_profilu)
+            or info["Dane"].get("1d")
+            or next(iter(info["Dane"].values()), None)
+        )
+
+        if not dg or conf is None:
+            lista_brakow.append({
+                "Grupa": info["Grupa"],
+                "Symbol": spolka,
+                "Powód": "Brak danych OHLC z Yahoo Finance (błędny ticker, brak notowań lub < 35 świec)",
+                "Sprawdź na Yahoo": f"https://finance.yahoo.com/quote/{spolka}",
+            })
+            lista_podsumowania.append({
+                "Grupa": info["Grupa"],
+                "Symbol": spolka,
+                "Cena": "—",
+                "REKOMENDACJA": "⚫ BRAK DANYCH (Yahoo)",
+                "Confidence Score": None,
+                f"Stop_Loss ({kolumna_interw})": "—",
+                f"TP 1 ({kolumna_interw})": "—",
+                f"TP 2 ({kolumna_interw})": "—",
+                f"Trend ({kolumna_interw})": "—",
+                f"MACD Trend ({kolumna_interw})": "—",
+                f"RSI Radar ({kolumna_interw})": "—",
+                f"Ryzyko ({kolumna_interw})": "—",
+            })
+            continue
+
         lista_podsumowania.append({
             "Grupa": info["Grupa"],
             "Symbol": spolka,
-            "Cena": dg.get("Cena", "Brak"),
+            "Cena": dg.get("Cena", "—"),
             "REKOMENDACJA": decyzja,
             "Confidence Score": conf,
-            f"Stop_Loss ({kolumna_interw})": dg.get("Stop_Loss", "-"),
-            f"TP 1 ({kolumna_interw})": dg.get("Take_Profit_1", "-"),
-            f"TP 2 ({kolumna_interw})": dg.get("Take_Profit_2", "-"),
-            f"Trend ({kolumna_interw})": dg.get("Stan_Trendu", "-"),
-            f"MACD Trend ({kolumna_interw})": dg.get("MACD_Trend", "-"),
-            f"RSI Radar ({kolumna_interw})": dg.get("Radar_RSI", "-"),
-            f"Ryzyko ({kolumna_interw})": dg.get("Radar_Ryzyka", "-")
+            f"Stop_Loss ({kolumna_interw})": dg.get("Stop_Loss", "—"),
+            f"TP 1 ({kolumna_interw})": dg.get("Take_Profit_1", "—"),
+            f"TP 2 ({kolumna_interw})": dg.get("Take_Profit_2", "—"),
+            f"Trend ({kolumna_interw})": dg.get("Stan_Trendu", "—"),
+            f"MACD Trend ({kolumna_interw})": dg.get("MACD_Trend", "—"),
+            f"RSI Radar ({kolumna_interw})": dg.get("Radar_RSI", "—"),
+            f"Ryzyko ({kolumna_interw})": dg.get("Radar_Ryzyka", "—")
         })
 
         if conf >= 65 or conf <= 35:
@@ -319,8 +532,10 @@ if __name__ == "__main__":
                 conf,
             ))
 
+    ok_spolek = len(lista_unikalnych) - len(lista_brakow)
     wiadomosc_telegram = f"<b>🤖 QUANT RADAR PRO | Profil: {args.profil.upper()}</b>\n"
-    wiadomosc_telegram += f"<i>Kotwica analizy i TP/SL wyliczone z wykresu {glowny_interwal_dla_profilu.upper()}</i>\n\n"
+    wiadomosc_telegram += f"<i>Kotwica analizy i TP/SL wyliczone z wykresu {glowny_interwal_dla_profilu.upper()}</i>\n"
+    wiadomosc_telegram += f"📊 Yahoo: {ok_spolek} ✅ | Brak danych: {len(lista_brakow)} ⚫\n\n"
     alerty_telegram.sort(key=lambda x: (x[0], x[1]))
     if not alerty_telegram:
         wiadomosc_telegram += "⚪ Rynek spokojny — brak wyraźnych sygnałów.\n"
@@ -335,7 +550,12 @@ if __name__ == "__main__":
 
     df_podsumowanie = pd.DataFrame(lista_podsumowania)
     if not df_podsumowanie.empty:
-        df_podsumowanie = df_podsumowanie.sort_values(by="Confidence Score", ascending=False)
+        df_podsumowanie = df_podsumowanie.sort_values(
+            by="Confidence Score", ascending=False, na_position="last"
+        )
+        df_podsumowanie["Confidence Score"] = df_podsumowanie["Confidence Score"].apply(
+            lambda v: int(v) if pd.notna(v) else "BRAK"
+        )
 
     # 2. Tworzenie Zakładek Szczegółowych i Zapis z Kolorowaniem, Autofilterem i Auto-szerokością
     data_raportu = datetime.now().strftime('%Y-%m-%d_%H-%M')
@@ -353,6 +573,9 @@ if __name__ == "__main__":
                     dane_zakladki.append(wiersz)
             if dane_zakladki:
                 pd.DataFrame(dane_zakladki).to_excel(writer, sheet_name=f"Szczegóły_{interwal}", index=False)
+
+        if lista_brakow:
+            pd.DataFrame(lista_brakow).to_excel(writer, sheet_name="⚫ BRAK DANYCH", index=False)
         
         from openpyxl.styles import PatternFill, Font
 
@@ -363,6 +586,7 @@ if __name__ == "__main__":
             "🚨": ("FF4444", "FFFFFF"),  # mocny czerwony
             "🟡": ("FFEB9C", "9C6500"),  # żółty
             "⚪": ("F5F5F5", "666666"),  # szary
+            "⚫": ("DDDDDD", "888888"),  # ciemno-szary (brak danych)
         }
         naglowek_fill = PatternFill("solid", fgColor="1F4E78")
         naglowek_font = Font(bold=True, color="FFFFFF")
